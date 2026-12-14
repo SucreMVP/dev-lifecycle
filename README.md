@@ -1,5 +1,9 @@
 # Dev Lifecycle
 
+[![CI](https://github.com/SucreMVP/dev-lifecycle/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/SucreMVP/dev-lifecycle/actions/workflows/test.yml) · [1.0.0](https://github.com/SucreMVP/dev-lifecycle/releases/tag/1.0.0) · [MIT License](LICENSE)
+
+A portable Git workflow for AI coding agents. Reuse one checkout, coordinate writers, review CI before merging, and audit branches and free disk percentages. Requires Python 3.10+ and Git 2.31+. No third-party Python packages.
+
 一套给 AI 编程助手用的 Git 开发协作规则和本机工具。每个项目保留一个常驻工作目录，日常改动在同一目录开短分支，合入后回到主线。它能检查工作树、分支、stash 和磁盘余量，也能让协作中的智能体登记写入者。
 
 **默认只预览。** 安装只复制四个技能文件，不改业务仓库、GitHub 设置、全局 Git 配置或定时任务。巡检不联网、不删文件。需要 Git 和 Python 3.10+，没有额外 Python 依赖。请只在信任的仓库运行脚本。
@@ -8,21 +12,23 @@
 
 把以下内容和本仓库的链接或本地路径一起交给智能体即可。
 
-> 请阅读 Dev Lifecycle 的 README，先检查运行环境、安装目标和源码，再为我安装到当前用户的技能目录。校验安装，在我指定的开发仓库做一次只读巡检。保留已有配置，不替我合并、推送或删除任何内容。返回来源提交、安装路径、校验结果、分区剩余百分比和待处理项。如果你无法访问我的电脑，请给出适合我系统的命令，不要宣称已经安装。
+> 请阅读 https://github.com/SucreMVP/dev-lifecycle/blob/1.0.0/README.md ，按 1.0.0 版本操作。先检查运行环境、安装目标和源码，再为我安装到当前用户的技能目录。校验安装，在我指定的开发仓库做一次只读巡检。保留已有配置，不替我合并、推送或删除任何内容。返回来源提交、安装路径、校验结果、分区剩余百分比和待处理项。如果你无法访问我的电脑，请给出适合我系统的命令，不要宣称已经安装。
 
-**Agent instructions in English.** Use a trusted local checkout or clone the repository URL supplied by the user. Inspect the source and prerequisites. Use the same Python interpreter and destination for preview, install and verification. If authorized, run the commands below. Audit only trusted checkouts named by the user. Report the source revision, destination, verification state, free percentages and findings. Do not overwrite files, enable schedules, change Git settings, merge, publish or delete as part of setup. Without local access, provide commands and state what remains unverified.
+**Agent instructions in English.** Use a trusted local checkout of tag `1.0.0` or the pinned clone command below. The checkout will be in detached HEAD mode for installation. No branch or commit is needed. Inspect the source and prerequisites. Use the same Python interpreter and destination for preview, install and verification. If authorized, run the commands below. Audit only trusted checkouts named by the user. Report the source revision, destination, verification state, free percentages and findings. Do not overwrite files, enable schedules, change Git settings, merge, publish or delete as part of setup. Without local access, provide commands and state what remains unverified.
 
 ### 1. 获取源码并确认环境
 
-已在项目根目录时，跳过克隆和切换目录。否则使用用户确认的 GitHub 地址替换 `<repository-url>`，选择一个尚不存在的目标目录。使用已审阅的提交，记录完整 SHA。如果使用 ZIP 或无 Git 元数据的本地副本，跳过 Git 克隆和提交查询，记录已知来源、版本和预览返回的四个文件摘要。无法核实时将提交标为未知。
+已在项目根目录时，跳过克隆和切换目录。否则使用下面固定到 1.0.0 的命令，选择一个尚不存在的目标目录。使用已审阅的提交，记录完整 SHA。如果使用 ZIP 或无 Git 元数据的本地副本，跳过 Git 克隆和提交查询，记录已知来源、版本和预览返回的四个文件摘要。无法核实时将提交标为未知。
 
 ```sh
-git clone <repository-url> dev-lifecycle
+git clone --branch 1.0.0 --depth 1 https://github.com/SucreMVP/dev-lifecycle.git dev-lifecycle
 cd dev-lifecycle
 git rev-parse HEAD
 git --version
 python --version
 ```
+
+按标签克隆后 Git 提示 detached HEAD 属于预期行为。安装无需创建分支。在 [发布页](https://github.com/SucreMVP/dev-lifecycle/releases/tag/1.0.0) 核对来源提交和技能文件摘要。
 
 下文统一写 `python`。Windows 也可用 `py -3`，macOS 和 Linux 可用 `python3`。要求 Git 2.31+。安装前审阅 [install.py](install.py) 和 [技能目录](skills/dev-lifecycle/)，确认没有重名技能。无需管理员权限。不要通过远程管道直接执行脚本。
 
