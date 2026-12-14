@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dev Lifecycle"
+  short_description: "Keep main stable and close out Git tasks safely"
+  default_prompt: "Use $dev-lifecycle to inspect this repository and report any work blocking safe closeout."
