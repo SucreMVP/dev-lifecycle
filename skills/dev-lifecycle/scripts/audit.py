@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -51,11 +52,73 @@ def worktrees(root):
     return result
 
 
-def inspect_repo(path, base=None, stash_days=3):
+def unique_keys(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("Duplicate branch configuration key")
+    return dict(pairs)
+
+
+def branch_roles(root, base, stable, origin_head):
+    policy = root / ".dev-lifecycle.json"
+    if os.path.lexists(policy):
+        info = policy.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Expected small regular .dev-lifecycle.json")
+        config = json.loads(policy.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
+        if not isinstance(config, dict) or set(config) != {"integration", "stable"}:
+            raise ValueError("Expected integration and stable keys in .dev-lifecycle.json")
+        if ((base is not None and base != config["integration"]) or
+                (stable is not None and stable != config["stable"])):
+            raise ValueError("Branch arguments disagree with .dev-lifecycle.json")
+        base, stable = config["integration"], config["stable"]
+        if stable is None:
+            raise ValueError("Missing stable branch")
+    elif base is None:
+        if stable is not None:
+            raise ValueError("Specify --base with --stable")
+        base = origin_head.removeprefix("refs/remotes/origin/") or "main"
+    if base == stable:
+        raise ValueError("Integration and stable branches must differ")
+    for name in [base] if stable is None else [base, stable]:
+        if not isinstance(name, str) or not name or name.startswith("-") or name == "HEAD":
+            raise ValueError("Invalid branch name")
+        git(root, "check-ref-format", "refs/heads/" + name)
+    return base, stable
+
+
+def counts(root, left, right):
+    result = git(root, "rev-list", "--left-right", "--count", f"{left}...{right}")
+    return tuple(map(int, result.split()))
+
+
+def cached_gap(root, base, stable, remote, warnings):
+    if not {base, stable}.issubset(remote):
+        warnings.append("branch_gap_unavailable")
+        return None
+    if git(root, "rev-parse", "--is-shallow-repository") == "true":
+        warnings.append("shallow_branch_history")
+        return None
+    integration, release = [git(root, "rev-parse", "refs/remotes/origin/" + name)
+                            for name in (base, stable)]
+    if not git(root, "merge-base", integration, release, optional=True):
+        warnings.append("unrelated_branch_history")
+        return None
+    pending, missing = counts(root, integration, release)
+    if missing:
+        warnings.append("stable_changes_pending_integration")
+    oldest = None
+    if pending:
+        dates = git(root, "log", "--format=%ct", f"{release}..{integration}").splitlines()
+        oldest = max(0, int((time.time() - min(map(int, dates))) // 86400))
+    return dict(integration_head=integration, stable_head=release,
+                integration_only=pending, stable_only=missing, oldest_pending_days=oldest)
+
+
+def inspect_repo(path, base=None, stash_days=3, stable=None):
     root = Path(git(path, "rev-parse", "--show-toplevel")).resolve()
     origin_head = git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", optional=True)
-    base = base or origin_head.removeprefix("refs/remotes/origin/") or "main"
-    git(root, "check-ref-format", "refs/heads/" + base)
+    base, stable = branch_roles(root, base, stable, origin_head)
     branches = git(root, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads").splitlines()
     remote = git(root, "for-each-ref", "--format=%(refname:strip=3)",
                  "refs/remotes/origin").splitlines()
@@ -71,16 +134,25 @@ def inspect_repo(path, base=None, stash_days=3):
     )
     if unborn:
         warnings.append("no_initial_commit")
-    if (not unborn and set(branches) != {base}) or set(remote) - {base}:
+    roles = {"base": base}
+    if stable:
+        roles["stable"] = stable
+        if len(trees) == 1 and trees[0]["branch"] == stable:
+            warnings.append("checkout_on_stable")
+    expected = set(roles.values())
+    if (not unborn and base not in branches) or (set(branches) | set(remote)) - expected:
         warnings.append("review_branches")
-    ahead = behind = None
-    if base in branches and base in remote:
-        comparison = f"refs/heads/{base}...refs/remotes/origin/{base}"
-        ahead, behind = map(int, git(root, "rev-list", "--left-right", "--count", comparison).split())
-        if ahead or behind:
-            warnings.append("base_differs_from_cache")
-    else:
-        warnings.append("base_comparison_unavailable")
+    comparisons = {}
+    for role, name in roles.items():
+        ahead = behind = None
+        if name in branches and name in remote:
+            ahead, behind = counts(root, f"refs/heads/{name}", f"refs/remotes/origin/{name}")
+            if ahead or behind:
+                warnings.append(role + "_differs_from_cache")
+        elif name not in remote or role == "base":
+            warnings.append(role + "_comparison_unavailable")
+        comparisons[name] = dict(ahead=ahead, behind=behind)
+    gap = cached_gap(root, base, stable, remote, warnings) if stable else None
     dates = git(root, "stash", "list", "--format=%ct").splitlines()
     ages = [max(0, int((time.time() - int(t)) // 86400)) for t in dates]
     if any(days >= stash_days for days in ages):
@@ -92,7 +164,8 @@ def inspect_repo(path, base=None, stash_days=3):
     if writer:
         warnings.append("writer_claim_present")
     return dict(root=str(root), base=base, branches=branches, cached_origin=remote,
-                ahead=ahead, behind=behind, worktrees=trees, stash_age_days=ages,
+                stable=stable, comparisons=comparisons, cached_gap=gap,
+                **comparisons[base], worktrees=trees, stash_age_days=ages,
                 writer_claim=writer, warnings=warnings)
 
 
@@ -105,7 +178,7 @@ def disk_level(free, total, warn=20, critical=10):
 
 
 def audit(args):
-    repos = [inspect_repo(p, args.base, args.stash_days) for p in args.repo or [Path.cwd()]]
+    repos = [inspect_repo(p, args.base, args.stash_days, args.stable) for p in args.repo or [Path.cwd()]]
     paths = [Path.home(), *(Path(t["path"]) for r in repos for t in r["worktrees"]
                             if t["state"] != "unavailable"), *args.disk]
     disks = {}
@@ -126,6 +199,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repo", type=Path, action="append", help="Trusted checkout, repeatable")
     p.add_argument("--base", help="Override origin/HEAD or fallback main for all checkouts")
+    p.add_argument("--stable", help="Stable branch in dual mode, e.g. --base dev --stable main")
     p.add_argument("--disk", type=Path, action="append", default=[], help="Additional directory")
     p.add_argument("--warn", type=float, default=20)
     p.add_argument("--critical", type=float, default=10)

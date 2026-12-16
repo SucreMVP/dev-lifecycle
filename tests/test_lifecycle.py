@@ -130,6 +130,62 @@ class RepoTests(Scratch):
         self.assertNotIn("private text", json.dumps(report))
         self.assertCountEqual(report["warnings"], ["review_stashes", "review_branches", "inspect_checkouts"])
 
+    def use_dual_mode(self):
+        self.git("switch", "-c", "dev")
+        (self.folder / ".dev-lifecycle.json").write_bytes(b'{"integration":"dev","stable":"trunk"}')
+        self.git("add", ".dev-lifecycle.json")
+        self.git("commit", "-m", "configure roles")
+        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+
+    def test_pending_integration_is_normal_and_read_only(self):
+        self.use_dual_mode()
+        before = self.git("show-ref")
+        repo = self.inspect("--strict", "--warn", "0.000001", "--critical", "0")
+        self.assertEqual((repo["base"], repo["stable"]), ("dev", "trunk"))
+        self.assertEqual(repo["warnings"], [])
+        self.assertEqual(repo["cached_gap"]["integration_only"], 1)
+        self.assertEqual(repo["cached_gap"]["stable_only"], 0)
+        self.assertIsInstance(repo["cached_gap"]["oldest_pending_days"], int)
+        self.assertEqual(self.git("show-ref"), before)
+        self.git("branch", "-d", "trunk")
+        self.assertEqual(self.inspect()["warnings"], [])  # single local checkout of dev
+        self.git("branch", "feature")
+        self.assertIn("review_branches", self.inspect()["warnings"])
+
+    def test_independent_cache_drift_and_stable_hotfix(self):
+        self.use_dual_mode()
+        self.git("commit", "--allow-empty", "-m", "local")
+        self.git("switch", "trunk")
+        self.git("commit", "--allow-empty", "-m", "hotfix")
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git("commit", "--allow-empty", "-m", "unpublished")
+        repo = self.inspect("--base", "dev", "--stable", "trunk", "--strict", code=1)
+        self.assertCountEqual(repo["warnings"], ["checkout_on_stable", "base_differs_from_cache",
+                                                 "stable_differs_from_cache",
+                                                 "stable_changes_pending_integration"])
+        self.assertEqual(repo["cached_gap"]["stable_only"], 1)
+        self.assertEqual(repo["cached_gap"]["integration_only"], 1)
+        self.assertEqual(repo["comparisons"]["trunk"]["ahead"], 1)
+
+    def test_cli_and_missing_cache(self):
+        self.git("switch", "-c", "dev")
+        args = ["--base", "dev", "--stable", "trunk"]
+        self.assertIsNone(self.inspect(*args)["cached_gap"])
+        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        self.assertIsNone(self.inspect(*args)["cached_gap"]["oldest_pending_days"])
+        self.git("update-ref", "-d", "refs/remotes/origin/trunk")
+        self.assertIn("stable_comparison_unavailable", self.inspect(*args)["warnings"])
+
+    def test_configuration_conflicts_stop_the_audit(self):
+        self.use_dual_mode()
+        run(SCRIPTS / "audit.py", "--repo", self.folder, "--base", "trunk", code=2)
+        for text in [b'{"integration":"trunk","integration":"dev","stable":"trunk"}',
+                     b"{}", b"null", b'{"integration":"dev","stable":"dev"}',
+                     b'{"integration":"dev","stable":"--help"}',
+                     b'{"integration":"dev","stable":null}', b"{" * 5000]:
+            (self.folder / ".dev-lifecycle.json").write_bytes(text)
+            run(SCRIPTS / "audit.py", "--repo", self.folder, code=2)
+
     def test_divergence_and_detached(self):
         self.git("commit", "--allow-empty", "-m", "next")
         report = self.inspect()
