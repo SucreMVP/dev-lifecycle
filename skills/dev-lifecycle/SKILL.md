@@ -9,7 +9,9 @@ Follow the user's scope, the repository's instructions, and existing protection 
 
 ## Inspect first
 
-For an assessment, stay read-only. Run `python -B <skill-dir>/scripts/audit.py --repo <root>` with the actual script path. Repeat `--repo` for in-scope roots. Optional `--disk <existing-path>` adds a filesystem. Use `--base <name>` if the default cannot be inferred. Read local policy for thresholds. Report stale or missing evidence. Cached refs cannot confirm remote state. Verify live remote heads, PRs and checks via an authorized provider when necessary.
+For an assessment, stay read-only. Run `python -B <skill-dir>/scripts/audit.py --repo <root>` with the actual script path. Repeat `--repo` for in-scope roots. Optional `--disk <existing-path>` adds a filesystem. With a single integration branch use `--base <name>` if needed. In dual mode use the repository's `.dev-lifecycle.json` (for example `{"integration":"dev","stable":"main"}`) or supply `--base dev --stable main`. Roles are descriptive only. Verify them against the user's scope, project instructions and current integration branch policy, especially on older checkouts. Stop mutations on disagreement or missing required refs. Never fall back to an old automatic stable merge permission.
+
+Dual-mode `cached_gap` compares cached origin commits. Integration-only commits are pending, stable-only commits require synchronization review. Check actual remote SHAs, PR history, CI and any conflict evidence separately. Report unknowns. List outstanding changes by PR, feature, acceptance, dependencies and age. Review migration order, rollback and the last joint validation. A periodic review never authorizes promotion or cleanup. Read local policy for thresholds. Report stale or missing evidence. Cached refs cannot confirm remote state. Verify live remote heads, PRs and checks via an authorized provider when necessary.
 
 ## Start a change
 
@@ -23,7 +25,14 @@ For an assessment, stay read-only. Run `python -B <skill-dir>/scripts/audit.py -
 1. Scope the diff, stage only intended paths or hunks, check for secrets and run relevant tests. Cover regressions and compatibility. Verify localhost, worker and reload behavior when affected. Record changes, validation, deferred items and rollback in the project's log or PR. Preserve version conventions and released tags.
 2. For cross-repo contracts, ship backward-compatible providers before clients. Exercise previous records, in-flight jobs, retries and rollback in isolation when relevant. Remove old behavior only after consumers migrate and removal is approved.
 3. With authorization, push the task branch and open a draft PR by default. Check the intended repository, base, head SHA, diff, current mergeability, required reviews and CI on the actual candidate. Recheck after base or head changes. Missing evidence, new failures, or failures blocking this scope prevent merge. Only separate failures reproduced on the base when project gates allow.
-4. When authorized and green, mark ready and merge against the verified head using repository policy. Prefer squash for one logical change, preserve commits when history matters. Recheck the merged commit and mainline CI. On failure, stop cleanup, preserve evidence and propose a fix or reversible rollback. Never rewrite shared history.
+4. When authorized and green, mark ready and merge against the verified head using repository policy. Prefer squash for one logical change, preserve commits when history matters. Recheck the merged commit and target branch CI. On failure, stop cleanup, preserve evidence and propose a fix or reversible rollback. Never rewrite shared history.
+
+## Dual branch delivery
+
+- Branch from the current integration tip. Target only integration for ordinary work. Reconfirm the exact PR base and head immediately before merge. Existing task authorization can cover integration only. Keep both permanent branches, including on systems with automatic head deletion.
+- Stable delivery requires a fresh explicit user request for the named repository and batch. Without it, do not push to stable, open a promotion PR, enable auto-merge or merge to stable. A green check, routine closeout or an earlier approval is insufficient. Publishing and deploying remain separate decisions.
+- Pin both tips and the authorized diff. Never include unapproved work in a batch. If scope is partial, isolate the authorized candidate and check its dependencies or pause. Stop for renewed approval if the proposed content expands or changes. Revalidate any moved base or head. Test the actual combined result, migrations, rollback and compatibility. Enforce all PR requirements.
+- For a full batch prefer a merge commit that preserves shared history. Avoid repeated squash merges between permanent branches. Verify landed history, diff and stable CI. Bring stable changes back to integration promptly by authorized fast-forward or reviewed history-preserving PR. Verify integration CI and return the permanent checkout to integration. Preserve both branches on failures.
 
 ## Close out
 
