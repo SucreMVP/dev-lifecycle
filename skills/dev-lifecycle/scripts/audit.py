@@ -52,6 +52,12 @@ def worktrees(root):
     return result
 
 
+def unique_keys(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("Duplicate branch configuration key")
+    return dict(pairs)
+
+
 def branch_roles(root, base, stable, origin_head):
     policy = root / ".dev-lifecycle.json"
     if os.path.lexists(policy):
@@ -59,7 +65,7 @@ def branch_roles(root, base, stable, origin_head):
         if (not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or
                 getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError("Expected small regular .dev-lifecycle.json")
-        config = json.loads(policy.read_text(encoding="utf-8-sig"))
+        config = json.loads(policy.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
         if not isinstance(config, dict) or set(config) != {"integration", "stable"}:
             raise ValueError("Expected integration and stable keys in .dev-lifecycle.json")
         if ((base is not None and base != config["integration"]) or

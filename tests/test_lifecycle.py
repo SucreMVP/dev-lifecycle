@@ -179,7 +179,8 @@ class RepoTests(Scratch):
     def test_configuration_conflicts_stop_the_audit(self):
         self.use_dual_mode()
         run(SCRIPTS / "audit.py", "--repo", self.folder, "--base", "trunk", code=2)
-        for text in [b"{}", b"null", b'{"integration":"dev","stable":"dev"}',
+        for text in [b'{"integration":"trunk","integration":"dev","stable":"trunk"}',
+                     b"{}", b"null", b'{"integration":"dev","stable":"dev"}',
                      b'{"integration":"dev","stable":"--help"}',
                      b'{"integration":"dev","stable":null}', b"{" * 5000]:
             (self.folder / ".dev-lifecycle.json").write_bytes(text)
